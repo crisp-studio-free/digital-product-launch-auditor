@@ -1,0 +1,35 @@
+{
+  "name": "digital-product-launch-auditor",
+  "version": "1.0.0",
+  "description": "Where to sell it, what you keep after fees, and whether AI content gets you banned — 40 marketplaces, inside your AI.",
+  "private": true,
+  "license": "UNLICENSED",
+  "keywords": [
+    "mcp",
+    "mcp-server",
+    "digital-products",
+    "marketplace",
+    "fees",
+    "payout",
+    "ai-policy",
+    "gumroad",
+    "etsy",
+    "seller-tools"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "build": "python3 -m py_compile server.py data.py",
+    "start": "python3 server.py",
+    "test": "python3 test_server.py"
+  },
+  "files": [
+    "server.py",
+    "data.py",
+    "mcpize.yaml",
+    "README.md",
+    "logo-512.png",
+    "cover-1600x1200.jpg"
+  ]
+}
