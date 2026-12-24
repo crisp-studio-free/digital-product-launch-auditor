@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "digital-product-launch-auditor"
+version = "1.0.0"
+description = "MCP server that recommends digital-product marketplaces and checks fees, payout minimums, and AI-content policies across 40 platforms."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.scripts]
+digital-product-launch-auditor = "server:stdio"
+
+[tool.setuptools]
+py-modules = ["server", "data"]
