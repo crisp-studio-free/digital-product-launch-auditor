@@ -1,11 +1,16 @@
 #!/usr/bin/env python3
 """Digital Product Launch Auditor — MCP server (zero dependencies).
 
-Transports:
-- stdio JSON-RPC (default): Claude Desktop / Cursor / MCPize stdio
-- HTTP when PORT is set: POST /mcp (JSON-RPC), GET /health  (MCPize Cloud)
+Transport: stdio JSON-RPC only (newline-delimited), for MCPize / Claude
+Desktop / Cursor. stdout is reserved for protocol messages; never print
+logs there. Any PORT environment variable set by the host is ignored on
+purpose — switching to HTTP under a stdio host breaks the handshake.
 """
 import json, os, sys
+
+# `data.py` sits next to this file; make the import work no matter which
+# working directory the host launches the server from.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from data import PLATFORMS, as_dict, CHECKED
 
 ALL = [as_dict(t) for t in PLATFORMS]
@@ -122,8 +127,11 @@ def handle(req):
     if method == "initialize":
         return {"jsonrpc":"2.0","id":rid,"result":{"protocolVersion":params.get("protocolVersion","2024-11-05"),
           "capabilities":{"tools":{}},"serverInfo":{"name":"digital-product-launch-auditor","version":"1.0.0"}}}
-    if method in ("notifications/initialized","notifications/cancelled"): return None
+    if method is None or str(method).startswith("notifications/"): return None
     if method == "ping": return {"jsonrpc":"2.0","id":rid,"result":{}}
+    if method == "resources/list": return {"jsonrpc":"2.0","id":rid,"result":{"resources":[]}}
+    if method == "resources/templates/list": return {"jsonrpc":"2.0","id":rid,"result":{"resourceTemplates":[]}}
+    if method == "prompts/list": return {"jsonrpc":"2.0","id":rid,"result":{"prompts":[]}}
     if method == "tools/list":
         return {"jsonrpc":"2.0","id":rid,"result":{"tools":[
           {"name":n,"description":d,"inputSchema":s} for n,(_,d,s) in TOOLS.items()]}}
@@ -138,34 +146,46 @@ def handle(req):
     return {"jsonrpc":"2.0","id":rid,"error":{"code":-32601,"message":f"Method not found {method}"}}
 
 def stdio():
+    """Serve MCP over stdin/stdout: one JSON-RPC message per line."""
+    try:
+        sys.stdin.reconfigure(encoding="utf-8", errors="replace")
+        sys.stdout.reconfigure(encoding="utf-8", newline="\n")
+    except Exception:
+        pass
+    out = sys.stdout
     for line in sys.stdin:
-        line=line.strip()
-        if not line: continue
-        try: req=json.loads(line)
-        except Exception: continue
-        resp=handle(req)
-        if resp is not None:
-            sys.stdout.write(json.dumps(resp,ensure_ascii=False)+"\n"); sys.stdout.flush()
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            req = json.loads(line)
+        except Exception:
+            resp = {"jsonrpc": "2.0", "id": None,
+                    "error": {"code": -32700, "message": "Parse error"}}
+            out.write(json.dumps(resp, ensure_ascii=False) + "\n")
+            out.flush()
+            continue
+        # Batch payloads are not part of MCP stdio, but answer each entry
+        # instead of dying if a client sends one.
+        requests = req if isinstance(req, list) else [req]
+        for item in requests:
+            if not isinstance(item, dict):
+                continue
+            try:
+                resp = handle(item)
+            except Exception as e:  # keep the server alive on a bad call
+                print(f"launch-auditor: {e}", file=sys.stderr, flush=True)
+                resp = {"jsonrpc": "2.0", "id": item.get("id"),
+                        "error": {"code": -32603, "message": str(e)}}
+            if resp is not None:
+                try:
+                    out.write(json.dumps(resp, ensure_ascii=False) + "\n")
+                    out.flush()
+                except (BrokenPipeError, OSError):
+                    return
 
-def http(port):
-    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-    class H(BaseHTTPRequestHandler):
-        def log_message(self,*a): pass
-        def _send(self,code,obj):
-            body=json.dumps(obj,ensure_ascii=False).encode()
-            self.send_response(code); self.send_header("Content-Type","application/json")
-            self.send_header("Content-Length",str(len(body))); self.end_headers(); self.wfile.write(body)
-        def do_GET(self):
-            if self.path.rstrip("/") in ("/health",""): self._send(200,{"status":"ok","server":"digital-product-launch-auditor","platforms":len(ALL),"checked":CHECKED})
-            else: self._send(404,{"error":"not found"})
-        def do_POST(self):
-            n=int(self.headers.get("Content-Length",0)); raw=self.rfile.read(n)
-            try: req=json.loads(raw or b"{}")
-            except Exception: return self._send(400,{"error":"invalid json"})
-            resp=handle(req)
-            self._send(200, resp if resp is not None else {"jsonrpc":"2.0","result":{}})
-    ThreadingHTTPServer(("0.0.0.0",port),H).serve_forever()
+def main():
+    stdio()
 
-if __name__=="__main__":
-    port=os.environ.get("PORT")
-    http(int(port)) if port else stdio()
+if __name__ == "__main__":
+    main()
