@@ -1,0 +1,12 @@
+version: 1
+runtime: python
+entry: server.py
+build:
+  install: "true"   # zero dependencies
+startCommand:
+  type: stdio
+  command: python3 -u server.py
+deploy:
+  region: auto
+  memory: 512
+  timeout: 30
